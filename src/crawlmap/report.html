@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title>
+<style>
+:root{color-scheme:light;--back:#fff;--card:#f7f7f8;--text:#191919;--soft:#666;--line:#e4e4e7;
+--d0:#0e3d7e;--d1:#1b64be;--d2:#338ced;--d3:#6aabf1;--d4:#84b9f3;--none:#a3a3ab;
+--error:#dc3c3d;--warning:#fbb315;--notice:#8a8a94;--edge:rgba(60,70,90,.22);--accent:#257de0}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--back:#191919;--card:#222224;
+--text:#efefef;--soft:#9c9c9c;--line:#333338;--d0:#cce3fd;--d1:#84b9f3;--d2:#338ced;--d3:#2370cd;
+--d4:#1757ac;--none:#6d6d75;--edge:rgba(180,195,220,.2);--accent:#338ced}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--back);color:var(--text);font:14px/1.5 system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:10px 34px;align-items:end;padding:20px 24px 14px}
+h1{font-size:20px;margin:0;overflow-wrap:anywhere}header p{margin:0;color:var(--soft)}
+.tile b{display:block;font-size:22px;line-height:1.2;font-variant-numeric:tabular-nums}
+.tile svg{display:block}.tile span{color:var(--soft);font-size:12px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 390px;border-top:1px solid var(--line)}
+#map{position:relative;height:calc(100vh - 92px);min-height:480px;overflow:hidden}
+canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
+.bar{position:absolute;left:16px;top:14px;display:flex;gap:8px}
+input,button{font:inherit;color:inherit;background:var(--back);border:1px solid var(--line);
+border-radius:8px;padding:6px 10px}
+input{width:230px}button{cursor:pointer}button:hover,input:focus{border-color:var(--accent);outline:0}
+.legend{position:absolute;left:16px;bottom:12px;display:flex;flex-wrap:wrap;gap:4px 14px;
+font-size:12px;color:var(--soft);background:var(--back);padding:6px 10px;border-radius:8px;
+border:1px solid var(--line)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+#tip{position:absolute;pointer-events:none;background:var(--back);border:1px solid var(--line);
+border-radius:8px;padding:7px 10px;font-size:12px;max-width:320px;display:none;
+box-shadow:0 4px 18px rgba(0,0,0,.14);overflow-wrap:anywhere}
+#tip b{display:block}
+aside{border-left:1px solid var(--line);height:calc(100vh - 92px);min-height:480px;overflow:auto;
+padding:6px 18px 24px}
+h2{font-size:13px;margin:16px 0 6px;color:var(--soft);font-weight:600}
+details{border-bottom:1px solid var(--line)}summary{cursor:pointer;padding:8px 0;list-style:none;
+display:flex;gap:8px;align-items:center}summary::-webkit-details-marker{display:none}
+summary b{font-weight:600}summary em{margin-left:auto;font-style:normal;color:var(--soft)}
+.sign{width:18px;height:18px;border-radius:5px;display:inline-grid;place-items:center;flex:none;
+font-size:11px;font-weight:700}
+.error{background:var(--error);color:#fff}.warning{background:var(--warning);color:#191919}
+.notice{background:var(--notice);color:#fff}
+.about{color:var(--soft);margin:0 0 6px;font-size:13px}
+.hit{display:block;width:100%;text-align:left;border:0;padding:5px 8px;border-radius:6px;
+background:none;overflow-wrap:anywhere}.hit:hover,.hit.on{background:var(--card)}
+.hit small{display:block;color:var(--soft)}
+#page{background:var(--card);border-radius:10px;padding:12px 14px;margin-top:12px;display:none}
+#page a{color:var(--accent);overflow-wrap:anywhere}#page dl{display:grid;gap:2px 12px;margin:8px 0 0;
+grid-template-columns:auto 1fr}dt{color:var(--soft)}dd{margin:0;overflow-wrap:anywhere}
+.wide{overflow-x:auto;padding:0 24px 30px}table{border-collapse:collapse;width:100%;font-size:13px}
+th{text-align:left;cursor:pointer;color:var(--soft);font-weight:600;white-space:nowrap}
+th,td{padding:6px 14px 6px 0;border-bottom:1px solid var(--line)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:900px){main{grid-template-columns:1fr}aside{height:auto;border:0}#map{height:60vh}}
+</style>
+</head>
+<body>
+<header id="top"></header>
+<main>
+<div id="map"><canvas></canvas>
+<div class="bar"><input id="find" type="search" placeholder="Find a page" aria-label="Find a page">
+<button id="fit">Fit</button></div>
+<div class="legend" id="legend"></div><div id="tip"></div></div>
+<aside><div id="page"></div><h2>What to fix</h2><div id="list"></div></aside>
+</main>
+<div class="wide"><h2>All pages</h2><table id="table"></table></div>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+const $ = id => document.getElementById(id);
+const make = (tag, text, cls) => {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+};
+const N = D.nodes, canvas = document.querySelector("canvas"), ctx = canvas.getContext("2d");
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const near = N.map(() => new Set());
+for (const [a, b] of D.links) { near[a].add(b); near[b].add(a); }
+
+// ---- header -------------------------------------------------------------
+{
+  const top = $("top"), name = make("div");
+  name.append(make("h1", D.host), make("p", D.note));
+  top.append(name);
+  for (const [value, label] of D.tiles) {
+    const tile = make("div", undefined, "tile");
+    tile.append(make("b", value), make("span", label));
+    top.append(tile);
+  }
+  if (D.speed.length > 2) top.append(spark());
+}
+function spark() {
+  const w = 190, h = 34, box = make("div", undefined, "tile");
+  const end = D.speed.at(-1)[0] || 1, high = Math.max(...D.speed.map(s => s[1]), 1);
+  const x = t => 2 + t / end * (w - 4), y = v => h - 3 - v / high * (h - 8);
+  let path = "";
+  D.speed.forEach(([t, v], i) => { path += (i ? "L" : "M") + x(t).toFixed(1) + " " + y(v).toFixed(1); });
+  const cuts = D.speed.filter(s => s[2] === "overload")
+    .map(s => `<circle cx="${x(s[0]).toFixed(1)}" cy="${y(s[1]).toFixed(1)}" r="3" fill="var(--error)"/>`);
+  box.innerHTML = `<svg width="${w}" height="${h}" role="img" aria-label="Parallel requests over time">` +
+    `<path d="${path}" fill="none" stroke="var(--accent)" stroke-width="2"/>${cuts.join("")}</svg>`;
+  box.append(make("span", cuts.length ? `parallel requests, told to slow down: ${cuts.length}`
+    : `parallel requests, up to ${Math.round(high)}`));
+  return box;
+}
+
+// ---- layout: a tree first, then forces ---------------------------------
+const kids = N.map(() => []), parent = N.map(() => -1);
+for (const [a, b] of D.tree) { kids[a].push(b); parent[b] = a; }
+const weight = N.map(() => 1);
+const order = [];
+{
+  const stack = N.map((_, i) => i).filter(i => parent[i] < 0);
+  while (stack.length) { const i = stack.pop(); order.push(i); stack.push(...kids[i]); }
+  for (let k = order.length - 1; k >= 0; k--) if (parent[order[k]] >= 0) weight[parent[order[k]]] += weight[order[k]];
+  const roots = N.map((_, i) => i).filter(i => parent[i] < 0);
+  const total = roots.reduce((s, i) => s + weight[i], 0);
+  let angle = 0;
+  const place = (i, from, to, level) => {
+    const middle = (from + to) / 2, away = level * 90;
+    N[i].x = Math.cos(middle) * away; N[i].y = Math.sin(middle) * away;
+    N[i].vx = N[i].vy = 0;
+  };
+  const queue = [];
+  for (const i of roots) {
+    const span = 2 * Math.PI * weight[i] / total, lone = i !== 0;
+    queue.push([i, angle, angle + span, lone ? 4 : 0]); angle += span;
+  }
+  if (roots[0] === 0) queue[0] = [0, 0, 2 * Math.PI, 0];
+  while (queue.length) {
+    const [i, from, to, level] = queue.shift();
+    place(i, from, to, level);
+    let at = from;
+    const sum = kids[i].reduce((s, k) => s + weight[k], 0) || 1;
+    for (const k of kids[i]) {
+      const span = (to - from) * weight[k] / sum;
+      queue.push([k, at, at + span, level + 1]); at += span;
+    }
+  }
+}
+const size = n => n.bad ? 6.5 : Math.min(17, 3.2 + 3.4 * Math.sqrt(n.rank));
+let heat = 1;
+function quad() {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const n of N) { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x); y1 = Math.max(y1, n.y); }
+  const root = {x: x0, y: y0, s: Math.max(x1 - x0, y1 - y0) + 1, m: 0, cx: 0, cy: 0, n: null, q: null};
+  for (const n of N) insert(root, n, 0);
+  return root;
+}
+function insert(c, n, level) {
+  c.cx = (c.cx * c.m + n.x) / (c.m + 1); c.cy = (c.cy * c.m + n.y) / (c.m + 1); c.m++;
+  if (c.m === 1) { c.n = n; return; }
+  if (level > 24) return;
+  if (!c.q) { c.q = [null, null, null, null]; const old = c.n; c.n = null; if (old) push(c, old, level); }
+  push(c, n, level);
+}
+function push(c, n, level) {
+  const h = c.s / 2, i = (n.x >= c.x + h ? 1 : 0) + (n.y >= c.y + h ? 2 : 0);
+  c.q[i] ??= {x: c.x + (i & 1 ? h : 0), y: c.y + (i & 2 ? h : 0), s: h, m: 0, cx: 0, cy: 0, n: null, q: null};
+  insert(c.q[i], n, level + 1);
+}
+function repel(n, c) {
+  let dx = n.x - c.cx, dy = n.y - c.cy, d2 = dx * dx + dy * dy;
+  if (c.n === n) return;
+  if (c.n) {
+    const gap = size(n) + size(c.n) + 5, d = Math.sqrt(d2) || 1;
+    if (d < gap) { n.vx += dx / d * (gap - d) * 0.5; n.vy += dy / d * (gap - d) * 0.5; }
+  }
+  if (!c.q || c.s * c.s < 0.8 * d2) {
+    if (d2 < 1) { dx = (n.i % 7) - 3.1; dy = (n.i % 5) - 2.1; d2 = 9; }
+    const f = Math.min(420 * c.m / d2, 30) * heat; n.vx += dx / Math.sqrt(d2) * f; n.vy += dy / Math.sqrt(d2) * f;
+    return;
+  }
+  for (const part of c.q) if (part) repel(n, part);
+}
+function tick() {
+  const root = quad();
+  for (const n of N) { repel(n, root); n.vx -= n.x * 0.012 * heat; n.vy -= n.y * 0.012 * heat; }
+  for (const [a, b] of D.tree) {
+    const p = N[a], c = N[b], dx = c.x - p.x, dy = c.y - p.y, d = Math.hypot(dx, dy) || 1;
+    // A chain of single pages is folded up, a crowd gets room.
+    const want = (kids[a].length < 2 ? 5 : 24) + size(p) + size(c) + 5 * Math.sqrt(kids[a].length);
+    const f = (d - want) / d * 0.35 * heat, share = weight[b] / (weight[a] + weight[b]);
+    p.vx += dx * f * share; p.vy += dy * f * share; c.vx -= dx * f * (1 - share); c.vy -= dy * f * (1 - share);
+  }
+  for (const n of N) { n.vx *= 0.55; n.vy *= 0.55; n.x += n.vx; n.y += n.vy; }
+  heat *= 0.988;
+}
+N.forEach((n, i) => { n.i = i; });
+
+// ---- drawing ------------------------------------------------------------
+let view = {x: 0, y: 0, k: 1}, moved = false, hover = -1, chosen = -1, marked = null;
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+let ink = {};
+function readInk() {
+  for (const k of ["back", "text", "soft", "d0", "d1", "d2", "d3", "d4", "none", "error", "warning", "edge", "accent"]) ink[k] = css("--" + k);
+}
+const fill = n => n.bad ? ink.error : n.depth == null ? ink.none : ink["d" + Math.min(4, n.depth)];
+function resize() {
+  const r = canvas.parentElement.getBoundingClientRect(), s = devicePixelRatio || 1;
+  canvas.width = r.width * s; canvas.height = r.height * s;
+  if (!moved) fit(); draw();
+}
+function fit() {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const n of N) { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x); y1 = Math.max(y1, n.y); }
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  view.k = Math.min(2.2, 0.86 * Math.min(w / (x1 - x0 + 80), h / (y1 - y0 + 80)));
+  view.x = w / 2 - (x0 + x1) / 2 * view.k; view.y = h / 2 - (y0 + y1) / 2 * view.k;
+}
+function draw() {
+  const s = devicePixelRatio || 1, focus = hover >= 0 ? hover : chosen;
+  ctx.setTransform(s, 0, 0, s, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(s * view.k, 0, 0, s * view.k, s * view.x, s * view.y);
+  const lit = i => marked ? marked.has(i) : focus < 0 || i === focus || near[focus].has(i);
+  ctx.lineWidth = 1 / view.k; ctx.strokeStyle = ink.edge; ctx.beginPath();
+  for (const [a, b] of D.tree) { ctx.moveTo(N[a].x, N[a].y); ctx.lineTo(N[b].x, N[b].y); }
+  ctx.stroke();
+  if (focus >= 0) {
+    ctx.strokeStyle = ink.accent; ctx.lineWidth = 1.2 / view.k; ctx.beginPath();
+    for (const i of near[focus]) { ctx.moveTo(N[focus].x, N[focus].y); ctx.lineTo(N[i].x, N[i].y); }
+    ctx.stroke();
+  }
+  for (const n of N) {
+    const r = size(n); ctx.globalAlpha = lit(n.i) ? 1 : 0.16;
+    // A ring in the colour of the surface keeps overlapping marks apart.
+    ctx.beginPath(); ctx.arc(n.x, n.y, r + 1.5 / view.k, 0, 7); ctx.fillStyle = ink.back; ctx.fill();
+    ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, 7); ctx.fillStyle = fill(n); ctx.fill();
+    if (n.bad) {
+      const c = r * 0.45; ctx.strokeStyle = "#fff"; ctx.lineWidth = Math.max(1.1, r * 0.22); ctx.beginPath();
+      ctx.moveTo(n.x - c, n.y - c); ctx.lineTo(n.x + c, n.y + c); ctx.moveTo(n.x + c, n.y - c); ctx.lineTo(n.x - c, n.y + c); ctx.stroke();
+    } else if (n.warn) {
+      ctx.beginPath(); ctx.arc(n.x, n.y, r + 2.6, 0, 7); ctx.strokeStyle = ink.warning; ctx.lineWidth = 1.8; ctx.stroke();
+    }
+    if (n.i === chosen) { ctx.beginPath(); ctx.arc(n.x, n.y, r + 6, 0, 7); ctx.strokeStyle = ink.accent; ctx.lineWidth = 2 / view.k; ctx.stroke(); }
+  }
+  ctx.globalAlpha = 1; labels(focus, lit);
+}
+function labels(focus, lit) {
+  const s = devicePixelRatio || 1, taken = [];
+  ctx.setTransform(s, 0, 0, s, 0, 0); ctx.font = "12px system-ui,sans-serif"; ctx.textBaseline = "middle";
+  const value = n => (n.i === focus ? 1e9 : 0) + (n.i === 0 ? 1e8 : 0) + kids[n.i].length * 1000 + n.rank * 100;
+  const ranked = [...N].filter(n => lit(n.i)).sort((a, b) => value(b) - value(a));
+  let left = view.k > 1.6 ? 90 : 20;
+  for (const n of ranked) {
+    if (!left) break;
+    const x = n.x * view.k + view.x + size(n) * view.k + 6, y = n.y * view.k + view.y;
+    const text = n.i === focus ? n.label : brief(n.label);
+    const w = ctx.measureText(text).width;
+    if (x < 0 || y < 0 || x > canvas.clientWidth || y > canvas.clientHeight) continue;
+    if (taken.some(t => x < t[0] + t[2] + 8 && t[0] < x + w + 8 && Math.abs(y - t[1]) < 16)) continue;
+    taken.push([x, y, w]); left--;
+    ctx.lineWidth = 3.5; ctx.strokeStyle = ink.back; ctx.strokeText(text, x, y);
+    ctx.fillStyle = kids[n.i].length > 3 || n.i === focus ? ink.text : ink.soft; ctx.fillText(text, x, y);
+  }
+}
+
+// `/catalogue/category/music_14/index.html` is `music_14` on the map, whole in the tooltip.
+function brief(label) {
+  const [path, query] = label.split("?"), parts = path.split("/").filter(p => p && !/^index\.\w+$/.test(p));
+  const text = (parts.at(-1) ?? "/") + (query ? "?" + query : "");
+  return text.length > 26 ? text.slice(0, 24) + ".." : text;
+}
+
+// ---- mouse --------------------------------------------------------------
+const at = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+function under(x, y) {
+  const wx = (x - view.x) / view.k, wy = (y - view.y) / view.k; let best = -1, close = 14 / view.k;
+  for (const n of N) { const d = Math.hypot(n.x - wx, n.y - wy) - size(n); if (d < close) { close = d; best = n.i; } }
+  return best;
+}
+let drag = null;
+canvas.addEventListener("pointerdown", e => { drag = [...at(e), view.x, view.y, false]; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener("pointermove", e => {
+  const [x, y] = at(e);
+  if (drag) {
+    if (Math.hypot(x - drag[0], y - drag[1]) > 4) drag[4] = moved = true;
+    if (drag[4]) { view.x = drag[2] + x - drag[0]; view.y = drag[3] + y - drag[1]; draw(); }
+    return;
+  }
+  const i = under(x, y); if (i !== hover) { hover = i; canvas.style.cursor = i < 0 ? "grab" : "pointer"; draw(); }
+  tip(i, x, y);
+});
+canvas.addEventListener("pointerup", e => {
+  const click = drag && !drag[4]; drag = null;
+  if (click) choose(under(...at(e)));
+});
+canvas.addEventListener("pointerleave", () => { hover = -1; tip(-1); draw(); });
+canvas.addEventListener("wheel", e => {
+  e.preventDefault(); moved = true;
+  const [x, y] = at(e), k = Math.min(8, Math.max(0.05, view.k * Math.exp(-e.deltaY * 0.0014)));
+  view.x = x - (x - view.x) * k / view.k; view.y = y - (y - view.y) * k / view.k; view.k = k; draw();
+}, {passive: false});
+function tip(i, x, y) {
+  const t = $("tip"); if (i < 0) { t.style.display = "none"; return; }
+  const n = N[i]; t.replaceChildren(make("b", n.title || n.label), make("span", n.label), document.createElement("br"),
+    make("span", `${n.state}, ${n.depth == null ? "no way in" : n.depth + (n.depth === 1 ? " click" : " clicks")}, ${n.in} links in`));
+  t.style.display = "block";
+  t.style.left = Math.min(x + 14, canvas.clientWidth - t.offsetWidth - 8) + "px";
+  t.style.top = Math.min(y + 14, canvas.clientHeight - t.offsetHeight - 8) + "px";
+}
+function choose(i) {
+  chosen = i; marked = null; document.querySelectorAll(".hit.on").forEach(e => e.classList.remove("on"));
+  const p = $("page"); p.style.display = i < 0 ? "none" : "block";
+  if (i >= 0) {
+    const n = N[i], a = make("a", n.url), dl = make("dl"); a.href = n.url; a.target = "_blank"; a.rel = "noreferrer";
+    const facts = [["Status", n.state], ["Clicks", n.depth ?? "no way in"], ["Links in", n.in], ["Links out", n.out],
+      ["Importance", n.rank.toFixed(2)], ["Words", n.words], ["Time", n.ms + " ms"]];
+    for (const [k, v] of facts) dl.append(make("dt", k), make("dd", v));
+    p.replaceChildren(make("b", n.title || n.label), document.createElement("br"), a, dl);
+    for (const f of D.findings) if (f.node === i || f.sources.includes(i)) p.append(hit(f));
+    p.scrollIntoView({block: "nearest"});
+  }
+  draw();
+}
+
+// ---- lists --------------------------------------------------------------
+function hit(f) {
+  const b = make("button", f.label, "hit");
+  if (f.detail) b.append(make("small", f.detail));
+  if (f.pages) b.append(make("small", f.pages));
+  b.onclick = () => {
+    document.querySelectorAll(".hit.on").forEach(e => e.classList.remove("on")); b.classList.add("on");
+    marked = new Set(f.sources); if (f.node >= 0) marked.add(f.node); chosen = f.node; draw();
+  };
+  return b;
+}
+{
+  const groups = new Map();
+  for (const f of D.findings) groups.set(f.rule, [...(groups.get(f.rule) ?? []), f]);
+  if (!groups.size) $("list").append(make("p", "Nothing. Every link works and every page can be found."));
+  for (const [rule, found] of groups) {
+    const box = make("details"), head = make("summary"), {severity, about} = D.rules[rule];
+    const sign = make("span", {error: "x", warning: "!", notice: "i"}[severity], "sign " + severity); sign.title = severity;
+    head.append(sign, make("b", rule), make("em", found.length)); box.append(head, make("p", about, "about"));
+    box.addEventListener("toggle", () => { if (box.children.length === 2) box.append(...found.slice(0, 200).map(hit)); });
+    $("list").append(box);
+  }
+}
+{
+  const legend = $("legend"), add = (style, text) => {
+    const s = make("span"), i = make("i"); i.style.cssText = style; s.append(i, text); legend.append(s);
+  };
+  [["d0", "start"], ["d1", "1 click"], ["d2", "2"], ["d3", "3"], ["d4", "4 and more"], ["none", "no way in"]]
+    .forEach(([k, t]) => add(`background:var(--${k})`, t));
+  add("background:var(--error)", "x broken"); add("box-shadow:inset 0 0 0 2px var(--warning)", "warning");
+  legend.append(make("span", "size: importance"));
+}
+{
+  const table = $("table"), columns = [["Page", n => n.label], ["Title", n => n.title], ["Status", n => n.state],
+    ["Clicks", n => n.depth ?? 999, 1], ["Links in", n => n.in, 1], ["Importance", n => +n.rank.toFixed(2), 1],
+    ["Words", n => n.words, 1], ["ms", n => n.ms, 1]];
+  const head = make("tr"), body = make("tbody"); let by = 5, down = true;
+  const fillTable = () => {
+    const get = columns[by][1], rows = [...N].sort((a, b) => (get(a) > get(b) ? 1 : get(a) < get(b) ? -1 : 0) * (down ? -1 : 1));
+    body.replaceChildren(...rows.slice(0, 1000).map(n => {
+      const tr = make("tr");
+      for (const [name, get, numeric] of columns) tr.append(make("td", name === "Clicks" && n.depth == null ? "" : get(n), numeric ? "n" : ""));
+      return tr;
+    }));
+  };
+  columns.forEach(([name, , numeric], i) => {
+    const th = make("th", name, numeric ? "n" : ""); th.onclick = () => { down = by === i ? !down : !!numeric; by = i; fillTable(); }; head.append(th);
+  });
+  const thead = make("thead"); thead.append(head); table.append(thead, body); fillTable();
+}
+$("fit").onclick = () => { moved = false; chosen = -1; marked = null; $("page").style.display = "none"; fit(); draw(); };
+$("find").oninput = e => {
+  const q = e.target.value.trim().toLowerCase(); chosen = -1;
+  marked = q ? new Set(N.filter(n => (n.label + " " + n.title).toLowerCase().includes(q)).map(n => n.i)) : null; draw();
+};
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { readInk(); draw(); });
+addEventListener("resize", resize);
+readInk();
+// Most of the way in one go, the rest in front of the reader.
+const quick = calm || N.length > 1500 ? 260 : 60;
+for (let i = 0; i < quick; i++) tick();
+resize();
+if (!calm) (function step() { if (heat > 0.05) { tick(); if (!moved) fit(); draw(); requestAnimationFrame(step); } })();
+</script>
+</body>
+</html>
